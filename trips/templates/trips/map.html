@@ -139,7 +139,7 @@
         .addTo(map)
         .bindPopup(
           `<b>${esc(stop.name)}</b><br>${esc(stop.address)}<br>${esc(stop.city)}, ${esc(stop.state)}<br>` +
-          `${stop.gallons.toFixed(1)} gal at $${stop.price_per_gallon.toFixed(3)} = <b>$${stop.cost.toFixed(2)}</b>`
+          `${Number(stop.gallons).toFixed(1)} gal at $${Number(stop.price_per_gallon).toFixed(3)} = <b>$${Number(stop.cost).toFixed(2)}</b>`
         )
     );
 
