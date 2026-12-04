@@ -1,3 +1,5 @@
 -r requirements.txt
 pytest==9.2.0
 pytest-django==4.14.0
+# only for scripts/build_city_coords.py
+pandas==3.1.2

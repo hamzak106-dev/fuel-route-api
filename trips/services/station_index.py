@@ -10,11 +10,16 @@ import threading
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.spatial import cKDTree
 
 from stations.models import FuelStation
 
-from .geo import EARTH_RADIUS_MILES, chord_to_miles, cumulative_miles, to_unit_vectors
+from .geo import EARTH_RADIUS_MILES, cumulative_miles, sample_indices, to_unit_vectors
+
+# Route vertices are resampled to about one per mile before matching. That's
+# finer than the stations' own precision (town centres) and keeps the
+# distance matrix small even for coast-to-coast trips.
+MATCH_SPACING_MILES = 1.0
+CHUNK = 2048
 
 _lock = threading.Lock()
 _index: "StationIndex | None" = None
@@ -69,14 +74,23 @@ class StationIndex:
         if candidates.size == 0:
             return [], along
 
-        tree = cKDTree(to_unit_vectors(route_lat, route_lon))
-        chord, vertex = tree.query(self.xyz[candidates], distance_upper_bound=corridor_miles / EARTH_RADIUS_MILES * 1.01)
-        hit = np.isfinite(chord)
-        off_route = chord_to_miles(chord[hit])
+        keep = sample_indices(along, MATCH_SPACING_MILES)
+        route_xyz = to_unit_vectors(route_lat[keep], route_lon[keep])
+
+        # On the unit sphere the nearest vertex is the one with the largest
+        # dot product, so a matrix product finds it for every station at once.
+        vertex = np.empty(candidates.size, dtype=np.int64)
+        best = np.empty(candidates.size)
+        for start in range(0, candidates.size, CHUNK):
+            dots = self.xyz[candidates[start : start + CHUNK]] @ route_xyz.T
+            vertex[start : start + CHUNK] = dots.argmax(axis=1)
+            best[start : start + CHUNK] = dots.max(axis=1)
+
+        off_route = EARTH_RADIUS_MILES * np.arccos(np.clip(best, -1.0, 1.0))
         within = off_route <= corridor_miles
 
-        picked = candidates[hit][within]
-        miles = along[vertex[hit][within]]
+        picked = candidates[within]
+        miles = along[keep][vertex[within]]
         off = off_route[within]
 
         nearby = [

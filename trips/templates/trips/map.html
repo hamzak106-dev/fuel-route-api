@@ -37,6 +37,12 @@
     .stop-meta { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
     .badge { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--stop); color: #fff; font-size: 11px; margin-right: 6px; }
     .note { color: var(--muted); font-size: 12px; margin-top: 16px; }
+    .examples { display: flex; flex-wrap: wrap; gap: 6px; margin: -8px 0 20px; }
+    .examples a { font-size: 12px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink); text-decoration: none; background: #fff; }
+    .examples a:hover { border-color: var(--accent); color: var(--accent); }
+    .links { display: flex; gap: 14px; font-size: 12px; margin: 0 0 18px; }
+    .links a { color: var(--accent); text-decoration: none; }
+    .loading button { opacity: .6; pointer-events: none; }
     .pin { background: var(--stop); color: #fff; border: 2px solid #fff; border-radius: 50%; width: 24px; height: 24px; display: grid; place-items: center; font: 600 11px system-ui; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
     @media (max-width: 800px) { .layout { grid-template-columns: 1fr; grid-template-rows: auto 60vh; height: auto; } }
   </style>
@@ -46,8 +52,13 @@
   <aside>
     <h1>Fuel Route</h1>
     <p class="sub">Cheapest fuel stops for a 500 mile tank at 10 MPG.</p>
+    <nav class="links">
+      <a href="{% url 'swagger-ui' %}">API docs</a>
+      <a href="{% url 'redoc' %}">ReDoc</a>
+      <a href="https://github.com/hamzak106-dev/fuel-route-api">Source</a>
+    </nav>
 
-    <form method="get">
+    <form method="get" onsubmit="this.classList.add('loading'); this.querySelector('button').textContent = 'Planning...';">
       <div>
         <label for="start">Start</label>
         <input id="start" name="start" value="{{ start }}" placeholder="Chicago, IL or 41.8781,-87.6298" required>
@@ -58,6 +69,13 @@
       </div>
       <button type="submit">Plan trip</button>
     </form>
+
+    <div class="examples">
+      <a href="?start=New+York%2C+NY&finish=Los+Angeles%2C+CA">New York to Los Angeles</a>
+      <a href="?start=Seattle%2C+WA&finish=Miami%2C+FL">Seattle to Miami</a>
+      <a href="?start=Chicago%2C+IL&finish=Houston%2C+TX">Chicago to Houston</a>
+      <a href="?start=Dallas%2C+TX&finish=Austin%2C+TX">Dallas to Austin</a>
+    </div>
 
     {% if error %}
       <div class="error">{{ error }}</div>

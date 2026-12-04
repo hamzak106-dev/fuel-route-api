@@ -19,6 +19,14 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "dev-only-not-for-production")
 DEBUG = env_bool("DJANGO_DEBUG", True)
 ALLOWED_HOSTS = env_list("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1,0.0.0.0")
 
+# Vercel sets VERCEL=1 in its functions. There the filesystem is read-only
+# apart from /tmp, and there's no long-running process to own a database.
+ON_VERCEL = bool(os.environ.get("VERCEL"))
+if ON_VERCEL:
+    ALLOWED_HOSTS += [".vercel.app"]
+    CSRF_TRUSTED_ORIGINS = ["https://*.vercel.app"]
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+
 INSTALLED_APPS = [
     "unfold",
     "django.contrib.admin",
@@ -63,10 +71,13 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-# Postgres in docker-compose; SQLite is only a fallback for quick local runs and tests.
+# Postgres in docker-compose. Without DATABASE_URL we fall back to SQLite:
+# a local file for quick runs and tests, or /tmp on Vercel, where each
+# instance builds its own read-mostly copy at cold start (see config/wsgi.py).
+SQLITE_PATH = Path("/tmp/fuel.sqlite3") if ON_VERCEL else BASE_DIR / "db.sqlite3"
 DATABASES = {
     "default": dj_database_url.config(
-        default=f"sqlite:///{BASE_DIR / 'db.sqlite3'}",
+        default=f"sqlite:///{SQLITE_PATH}",
         conn_max_age=60,
     )
 }
@@ -101,6 +112,10 @@ STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage"},
 }
+if ON_VERCEL:
+    # No collectstatic step on Vercel; WhiteNoise serves straight from the apps.
+    STORAGES["staticfiles"] = {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"}
+    WHITENOISE_USE_FINDERS = True
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

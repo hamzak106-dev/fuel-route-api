@@ -1,7 +1,7 @@
-from decimal import Decimal
+import csv
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
-import pandas as pd
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
@@ -9,6 +9,7 @@ from django.db import transaction
 from stations.models import FuelStation
 
 DATA_DIR = Path(settings.BASE_DIR) / "data"
+UPDATE_FIELDS = ["name", "address", "city", "state", "rack_id", "retail_price", "latitude", "longitude"]
 
 
 class Command(BaseCommand):
@@ -23,52 +24,21 @@ class Command(BaseCommand):
             help="Delete existing stations first instead of upserting.",
         )
 
-    def handle(self, *args, prices: Path, coords: Path, replace: bool, **options):
+    def handle(self, *args, prices: Path, coords: Path, replace: bool, verbosity: int = 1, **options):
         for path in (prices, coords):
             if not path.exists():
                 raise CommandError(f"{path} not found")
 
-        sheet = pd.read_csv(prices, dtype=str).rename(
-            columns={
-                "OPIS Truckstop ID": "opis_id",
-                "Truckstop Name": "name",
-                "Address": "address",
-                "City": "city",
-                "State": "state",
-                "Rack ID": "rack_id",
-                "Retail Price": "retail_price",
-            }
-        )
-        for col in ("name", "address", "city", "state"):
-            sheet[col] = sheet[col].fillna("").str.strip()
-        sheet["retail_price"] = pd.to_numeric(sheet["retail_price"], errors="coerce")
-        sheet = sheet.dropna(subset=["opis_id", "retail_price"])
+        towns = self._read_coords(coords)
+        cheapest, total_rows = self._read_prices(prices)
 
-        # The sheet lists some stops more than once (same OPIS ID, slightly
-        # different names). Keep the cheapest listing for each ID.
-        total_rows = len(sheet)
-        sheet = sheet.sort_values("retail_price").drop_duplicates("opis_id", keep="first")
-
-        city_coords = pd.read_csv(coords, dtype={"city": str, "state": str})
-        sheet = sheet.merge(city_coords, on=["city", "state"], how="left")
-
-        unplaced = sheet[sheet["lat"].isna()]
-        sheet = sheet.dropna(subset=["lat", "lon"])
-
-        stations = [
-            FuelStation(
-                opis_id=int(row.opis_id),
-                name=row.name,
-                address=row.address,
-                city=row.city,
-                state=row.state,
-                rack_id=int(row.rack_id) if pd.notna(row.rack_id) else None,
-                retail_price=Decimal(str(round(row.retail_price, 3))),
-                latitude=float(row.lat),
-                longitude=float(row.lon),
-            )
-            for row in sheet.itertuples(index=False)
-        ]
+        stations, unplaced = [], set()
+        for row in cheapest.values():
+            point = towns.get((row["city"], row["state"]))
+            if point is None:
+                unplaced.add(f"{row['city']} {row['state']}")
+                continue
+            stations.append(FuelStation(**row, latitude=point[0], longitude=point[1]))
 
         with transaction.atomic():
             if replace:
@@ -78,15 +48,52 @@ class Command(BaseCommand):
                 batch_size=1000,
                 update_conflicts=True,
                 unique_fields=["opis_id"],
-                update_fields=["name", "address", "city", "state", "rack_id", "retail_price", "latitude", "longitude"],
+                update_fields=UPDATE_FIELDS,
             )
 
+        if not verbosity:
+            return
         self.stdout.write(
             self.style.SUCCESS(
                 f"Loaded {len(stations)} stations "
-                f"({total_rows} rows in sheet, {total_rows - len(stations) - len(unplaced)} duplicates merged)."
+                f"({total_rows} rows in sheet, {total_rows - len(cheapest)} duplicates merged)."
             )
         )
-        if len(unplaced):
-            towns = ", ".join(sorted({f"{r.city} {r.state}" for r in unplaced.itertuples()}))
-            self.stdout.write(self.style.WARNING(f"Skipped {len(unplaced)} stations with unknown towns: {towns}"))
+        skipped = len(cheapest) - len(stations)
+        if skipped:
+            self.stdout.write(
+                self.style.WARNING(f"Skipped {skipped} stations with unknown towns: {', '.join(sorted(unplaced))}")
+            )
+
+    @staticmethod
+    def _read_coords(path: Path) -> dict[tuple[str, str], tuple[float, float]]:
+        with path.open(newline="") as fh:
+            return {(r["city"], r["state"]): (float(r["lat"]), float(r["lon"])) for r in csv.DictReader(fh)}
+
+    @staticmethod
+    def _read_prices(path: Path) -> tuple[dict[int, dict], int]:
+        """Rows keyed by OPIS ID. The sheet lists some stops more than once
+        (same ID, slightly different names); the cheapest listing wins."""
+        cheapest: dict[int, dict] = {}
+        total = 0
+        with path.open(newline="") as fh:
+            for raw in csv.DictReader(fh):
+                total += 1
+                try:
+                    opis_id = int(raw["OPIS Truckstop ID"])
+                    price = Decimal(raw["Retail Price"]).quantize(Decimal("0.001"))
+                except (ValueError, InvalidOperation, TypeError):
+                    continue
+                if opis_id in cheapest and cheapest[opis_id]["retail_price"] <= price:
+                    continue
+                rack = (raw.get("Rack ID") or "").strip()
+                cheapest[opis_id] = {
+                    "opis_id": opis_id,
+                    "name": raw["Truckstop Name"].strip(),
+                    "address": raw["Address"].strip(),
+                    "city": raw["City"].strip(),
+                    "state": raw["State"].strip(),
+                    "rack_id": int(rack) if rack.isdigit() else None,
+                    "retail_price": price,
+                }
+        return cheapest, total

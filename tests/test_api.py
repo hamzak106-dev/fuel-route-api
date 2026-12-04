@@ -74,6 +74,7 @@ def test_plan_trip_returns_route_stops_and_cost(api, stations, fake_ors):
     expected_cost = cheap["gallons"] * 3.0 + midway["gallons"] * 3.9
     assert body["summary"]["total_fuel_cost"] == pytest.approx(expected_cost, abs=0.02)
     assert body["meta"]["external_api_calls"] == 3
+    assert body["summary"]["stop_cost_usd"] == 15.0
     assert "/map/?" in body["meta"]["map_url"]
 
 
@@ -161,3 +162,10 @@ def test_ors_client_caches_geocodes_and_routes(settings, monkeypatch):
     second.directions(second.resolve("Dallas, TX"), second.resolve("29.76,-95.37"))
     assert second.calls_made == 0
     assert len(sent) == 2
+
+
+def test_stop_cost_can_be_turned_off(api, stations, fake_ors, settings):
+    settings.FUEL_STOP_COST_USD = 0
+    response = api.post(reverse("trip-plan"), {"start": "Start", "finish": "End"}, format="json")
+    assert response.status_code == 200
+    assert response.json()["summary"]["stop_cost_usd"] == 0
