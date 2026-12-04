@@ -26,6 +26,8 @@ if ON_VERCEL:
     ALLOWED_HOSTS += [".vercel.app"]
     CSRF_TRUSTED_ORIGINS = ["https://*.vercel.app"]
     SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    # Each instance has its own /tmp database, so keep sessions client-side.
+    SESSION_ENGINE = "django.contrib.sessions.backends.signed_cookies"
 
 INSTALLED_APPS = [
     "unfold",
