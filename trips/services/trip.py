@@ -30,6 +30,7 @@ class TripPlan:
     geometry: list[list[float]]
     range_miles: float
     mpg: float
+    stop_cost: float
 
     @property
     def fuel_used_gallons(self) -> float:
@@ -54,7 +55,9 @@ def plan_trip(start_text: str, finish_text: str, client: ORSClient | None = None
     candidates = [StationOnRoute(mile=s.mile * scale, price=s.price, station=s.station_id) for s in nearby]
 
     try:
-        fuel = plan_fuel_stops(candidates, route.distance_miles, range_miles, mpg)
+        fuel = plan_fuel_stops(
+            candidates, route.distance_miles, range_miles, mpg, stop_cost=settings.FUEL_STOP_COST_USD
+        )
     except NoFuelPathError as exc:
         raise NoFuelPath(str(exc), from_mile=round(exc.from_mile, 1)) from exc
 
@@ -73,4 +76,5 @@ def plan_trip(start_text: str, finish_text: str, client: ORSClient | None = None
         geometry=thin_polyline(coords, along, GEOMETRY_SPACING_MILES).round(5).tolist(),
         range_miles=range_miles,
         mpg=mpg,
+        stop_cost=settings.FUEL_STOP_COST_USD,
     )

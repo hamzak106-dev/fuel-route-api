@@ -67,8 +67,8 @@ def test_stations_outside_the_route_are_ignored():
     assert [s.station for s in plan.stops] == ["s400"]
 
 
-def brute_force_cost(points, total, tank):
-    """Exact DP over (station, fuel units) for small integer instances."""
+def brute_force_cost(points, total, tank, stop_cost=0.0):
+    """Exhaustive search over (station, fuel units) for small integer instances."""
     nodes = [(0, 0.0)] + sorted(points) + [(total, 0.0)]
     best = {(0, tank): 0.0}
     for i in range(len(nodes) - 1):
@@ -84,7 +84,7 @@ def brute_force_cost(points, total, tank):
                 if left < 0:
                     continue
                 key = (i + 1, left)
-                value = cost + buy * price
+                value = cost + buy * price + (stop_cost if buy else 0)
                 if value < best.get(key, float("inf")):
                     best[key] = value
     finals = [c for (idx, _), c in best.items() if idx == len(nodes) - 1]
@@ -106,3 +106,33 @@ def test_matches_brute_force_on_random_routes(seed):
     else:
         plan = plan_fuel_stops(candidates, total, tank, mpg=1)
         assert plan.total_cost == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("stop_cost", [0.01, 4.0, 15.0])
+@pytest.mark.parametrize("seed", range(100))
+def test_stop_cost_plan_matches_brute_force(seed, stop_cost):
+    rng = random.Random(1000 + seed)
+    tank, total = 10, rng.randint(12, 40)
+    miles = sorted(rng.sample(range(1, total), k=min(total - 1, rng.randint(3, 10))))
+    points = [(m, float(rng.randint(1, 9))) for m in miles]
+
+    expected = brute_force_cost(points, total, tank, stop_cost)
+    candidates = [StationOnRoute(mile=m, price=p) for m, p in points]
+    if expected is None:
+        with pytest.raises(NoFuelPathError):
+            plan_fuel_stops(candidates, total, tank, mpg=1, stop_cost=stop_cost)
+    else:
+        plan = plan_fuel_stops(candidates, total, tank, mpg=1, stop_cost=stop_cost)
+        assert plan.total_cost + stop_cost * len(plan.stops) == pytest.approx(expected)
+        assert plan.gallons_purchased == pytest.approx(max(0, total - tank))
+
+
+def test_stop_cost_skips_tiny_top_ups():
+    # Pure cost buys a sliver at every slightly-cheaper station; a stop cost
+    # should collapse that into one fill-up.
+    route = stations((300, 2.97), (320, 2.98), (340, 2.99), (360, 3.00))
+    cheapest = plan_fuel_stops(route, total_miles=850, range_miles=500, mpg=10)
+    practical = plan_fuel_stops(route, total_miles=850, range_miles=500, mpg=10, stop_cost=10)
+    assert len(cheapest.stops) == 4
+    assert len(practical.stops) == 1
+    assert practical.total_cost - cheapest.total_cost < 1.0

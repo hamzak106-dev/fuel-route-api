@@ -79,7 +79,7 @@ class ORSClient:
             return Place(**cached)
 
         data = self._get(
-            "/geocode/search",
+            "/pelias/v1/search",
             params={"text": text, "boundary.country": "USA", "size": 1},
         )
         features = data.get("features") or []
@@ -101,7 +101,7 @@ class ORSClient:
             return Route(**cached)
 
         data = self._post(
-            f"/v2/directions/{self.profile}/geojson",
+            f"/openrouteservice/v2/directions/{self.profile}/geojson",
             json={
                 "coordinates": [[start.lon, start.lat], [finish.lon, finish.lat]],
                 "instructions": False,
@@ -163,7 +163,8 @@ def _ors_error_message(response: requests.Response) -> str:
     try:
         body = response.json()
     except ValueError:
-        return response.text[:200] or response.reason
+        # Gateways sometimes answer with an HTML page; don't echo that back.
+        return response.reason or "unexpected response"
     error = body.get("error")
     if isinstance(error, dict):
         return error.get("message") or str(error)

@@ -13,11 +13,21 @@ greedy pass solves it exactly:
 The destination is treated as a station with price -inf so the car never
 carries more fuel than it needs to finish. The car leaves the origin with a
 full tank, modelled as a free fill at mile 0.
+
+Pure cost has a practical flaw on long routes: prices drift by fractions of
+a cent, so the cheapest plan hops between neighbouring stations buying a gallon
+here and there. Passing `stop_cost` (dollars per stop, the price of the
+driver's time) switches to a dynamic program over (station, fuel in tank)
+that minimises fuel cost + stop_cost * stops. Fuel is tracked in whole miles,
+so the buy step is a prefix minimum and each station costs O(range).
 """
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
+
+import numpy as np
 
 EPSILON = 1e-9
 
@@ -71,9 +81,12 @@ def plan_fuel_stops(
     total_miles: float,
     range_miles: float,
     mpg: float,
+    stop_cost: float = 0.0,
 ) -> FuelPlan:
     if range_miles <= 0 or mpg <= 0:
         raise ValueError("range_miles and mpg must be positive")
+    if stop_cost > 0:
+        return _plan_with_stop_cost(stations, total_miles, range_miles, mpg, stop_cost)
 
     on_route = sorted((s for s in stations if 0 < s.mile < total_miles), key=lambda s: s.mile)
     origin = StationOnRoute(mile=0.0, price=0.0)
@@ -134,3 +147,86 @@ def plan_fuel_stops(
         i = target
 
     return plan
+
+
+def _plan_with_stop_cost(
+    stations: Sequence[StationOnRoute],
+    total_miles: float,
+    range_miles: float,
+    mpg: float,
+    stop_cost: float,
+) -> FuelPlan:
+    on_route = sorted((s for s in stations if 0 < s.mile < total_miles), key=lambda s: s.mile)
+    tank = int(math.floor(range_miles))
+    levels = np.arange(tank + 1)
+
+    # Snap positions to whole miles. Rounding positions (not gaps) keeps the
+    # error under half a mile per station instead of letting it pile up.
+    positions = [round(s.mile) for s in on_route] + [round(total_miles)]
+
+    # cost[f] = cheapest way to be at the current node with f miles of fuel.
+    cost = np.full(tank + 1, np.inf)
+    cost[tank] = 0.0
+    position = 0
+    choices = []  # per station: fuel level on arrival for each level on leaving
+
+    for k, station in enumerate(on_route):
+        cost = _drive(cost, positions[k] - position)
+        if not np.isfinite(cost).any():
+            raise NoFuelPathError(_last_reachable_mile(on_route, k), station.mile, range_miles)
+        position = positions[k]
+
+        per_mile = station.price / mpg
+        # Buying up to level g from level f costs (g - f) * per_mile, so the
+        # best f for every g is a running minimum of cost[f] - f * per_mile.
+        shifted = cost - levels * per_mile
+        running = np.minimum.accumulate(shifted)
+        best_from = np.maximum.accumulate(np.where(shifted == running, levels, 0))
+        buy_cost = np.full(tank + 1, np.inf)
+        buy_cost[1:] = running[:-1] + levels[1:] * per_mile + stop_cost
+        buy_from = np.empty(tank + 1, dtype=int)
+        buy_from[0] = 0
+        buy_from[1:] = best_from[:-1]
+
+        buy = buy_cost < cost
+        choices.append(np.where(buy, buy_from, levels))
+        cost = np.where(buy, buy_cost, cost)
+
+    cost = _drive(cost, positions[-1] - position)
+    if not np.isfinite(cost).any():
+        raise NoFuelPathError(_last_reachable_mile(on_route, len(on_route)), None, range_miles)
+
+    # Walk back from the cheapest arrival to recover what was bought where.
+    leave = int(np.argmin(cost)) + positions[-1] - position
+    plan = FuelPlan(total_miles=total_miles)
+    for k in range(len(on_route) - 1, -1, -1):
+        arrive = int(choices[k][leave])
+        if leave > arrive:
+            station = on_route[k]
+            gallons = (leave - arrive) / mpg
+            plan.stops.append(
+                FuelStop(
+                    mile=station.mile,
+                    price=station.price,
+                    gallons=gallons,
+                    cost=gallons * station.price,
+                    fuel_on_arrival_miles=float(arrive),
+                    station=station.station,
+                )
+            )
+        if k:
+            leave = arrive + positions[k] - positions[k - 1]
+    plan.stops.reverse()
+    return plan
+
+
+def _drive(cost: np.ndarray, miles: int) -> np.ndarray:
+    """Shift a fuel-level cost vector down by the fuel a leg burns."""
+    out = np.full_like(cost, np.inf)
+    if miles < len(cost):
+        out[: len(cost) - miles] = cost[miles:]
+    return out
+
+
+def _last_reachable_mile(on_route: Sequence[StationOnRoute], k: int) -> float:
+    return on_route[k - 1].mile if k else 0.0

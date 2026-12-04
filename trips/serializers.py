@@ -67,6 +67,7 @@ class SummarySerializer(serializers.Serializer):
     stop_count = serializers.IntegerField()
     range_miles = serializers.FloatField()
     mpg = serializers.FloatField()
+    stop_cost_usd = serializers.FloatField(help_text="Time cost per stop used when choosing stops (not part of total_fuel_cost).")
     assumptions = serializers.CharField()
 
 
@@ -134,9 +135,11 @@ def trip_payload(plan: TripPlan, *, map_url: str, include_geometry: bool = True)
             "stop_count": len(stops),
             "range_miles": plan.range_miles,
             "mpg": plan.mpg,
+            "stop_cost_usd": plan.stop_cost,
             "assumptions": (
                 f"Vehicle starts with a full tank ({plan.range_miles:.0f} mi). "
-                "Cost covers fuel bought along the way, and only as much as is needed to reach the finish."
+                "Cost covers fuel bought along the way, and only as much as is needed to reach the finish. "
+                f"Each stop is weighed as ${plan.stop_cost:.0f} of driver time when choosing where to stop."
             ),
         },
         "meta": {

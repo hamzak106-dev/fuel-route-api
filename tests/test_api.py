@@ -144,7 +144,7 @@ def test_ors_client_caches_geocodes_and_routes(settings, monkeypatch):
 
     def fake_request(method, url, **kwargs):
         sent.append(url)
-        if "geocode" in url:
+        if "/pelias/" in url:
             return FakeResponse({"features": [{"geometry": {"coordinates": [-96.8, 32.78]}, "properties": {"label": "Dallas, TX, USA"}}]})
         return FakeResponse({"features": [{"geometry": {"coordinates": ROAD}, "properties": {"summary": {"distance": 1609344, "duration": 3600}}}]})
 

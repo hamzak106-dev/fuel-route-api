@@ -162,12 +162,18 @@ UNFOLD = {
 # --- Trip planning ---------------------------------------------------------
 
 ORS_API_KEY = os.environ.get("ORS_API_KEY", "")
-ORS_BASE_URL = os.environ.get("ORS_BASE_URL", "https://api.openrouteservice.org")
+# api.openrouteservice.org was retired on 2026-11-24 in favour of api.heigit.org.
+ORS_BASE_URL = os.environ.get("ORS_BASE_URL", "https://api.heigit.org")
 ORS_PROFILE = os.environ.get("ORS_PROFILE", "driving-car")
 ORS_TIMEOUT_SECONDS = float(os.environ.get("ORS_TIMEOUT_SECONDS", "15"))
 
 VEHICLE_RANGE_MILES = float(os.environ.get("VEHICLE_RANGE_MILES", "500"))
 VEHICLE_MPG = float(os.environ.get("VEHICLE_MPG", "10"))
+
+# What one fuel stop "costs" in driver time, in dollars. Without it the
+# cheapest plan chases fractions of a cent and stops every few dozen miles.
+# Set to 0 for the strictly cheapest fuel bill.
+FUEL_STOP_COST_USD = float(os.environ.get("FUEL_STOP_COST_USD", "15"))
 
 # Station coordinates are city centroids, so a stop counts as "on the route"
 # if its town is within this many miles of the road.
