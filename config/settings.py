@@ -73,16 +73,21 @@ TEMPLATES = [
 
 WSGI_APPLICATION = "config.wsgi.application"
 
-# Postgres in docker-compose. Without DATABASE_URL we fall back to SQLite:
-# a local file for quick runs and tests, or /tmp on Vercel, where each
-# instance builds its own read-mostly copy at cold start (see config/wsgi.py).
+# Postgres in docker-compose and on Vercel (Neon). Without DATABASE_URL we
+# fall back to SQLite: a local file for quick runs and tests, or /tmp on
+# Vercel, where each instance builds its own copy at cold start (config/wsgi.py).
 SQLITE_PATH = Path("/tmp/fuel.sqlite3") if ON_VERCEL else BASE_DIR / "db.sqlite3"
 DATABASES = {
     "default": dj_database_url.config(
         default=f"sqlite:///{SQLITE_PATH}",
-        conn_max_age=60,
+        # Serverless instances come and go, so leave pooling to Neon's pgbouncer.
+        conn_max_age=0 if ON_VERCEL else 60,
+        conn_health_checks=True,
     )
 }
+if ON_VERCEL and DATABASES["default"]["ENGINE"].endswith("postgresql"):
+    # pgbouncer in transaction mode can't hold server-side cursors open.
+    DATABASES["default"]["DISABLE_SERVER_SIDE_CURSORS"] = True
 
 REDIS_URL = os.environ.get("REDIS_URL")
 if REDIS_URL:

@@ -247,16 +247,25 @@ providers means replacing `trips/services/ors.py`. Nothing else talks to it.
 
 ## Deployment
 
-The demo runs on Vercel and redeploys on every push to `main`. A serverless
-function has no long-lived database, and the station data never changes at
-runtime. So each instance builds a SQLite copy in `/tmp` on cold start: it
-runs migrations, loads the sheet (under a second) and creates the read-only
-`demo` admin user (`config/serverless.py`). Set `DATABASE_URL`, for example
-by attaching Neon Postgres, and it uses that instead. Docker Compose is the
-setup with Postgres and Redis.
+The demo runs on Vercel, with Postgres on Neon attached through Vercel's
+integration, and redeploys on every push to `main`. Schema changes and price
+updates are run once from a shell against Neon's direct (unpooled) URL:
+
+```bash
+DATABASE_URL="$DATABASE_URL_UNPOOLED" python manage.py migrate
+DATABASE_URL="$DATABASE_URL_UNPOOLED" python manage.py load_stations
+```
+
+The functions themselves connect through Neon's pooled URL, without
+persistent connections or server-side cursors, which is what pgbouncer
+expects. If there's no `DATABASE_URL` at all, each instance builds a SQLite
+copy of the station data in `/tmp` on cold start (`config/serverless.py`).
+The data is static, so the demo works either way. Docker Compose runs the
+same app with Postgres and Redis.
 
 Vercel environment variables: `ORS_API_KEY`, `DJANGO_SECRET_KEY`,
-`DJANGO_DEBUG=false` and, optionally, `DEMO_ADMIN_USER` and
+`DJANGO_DEBUG=false`, `DATABASE_URL` (added by the Neon integration) and,
+for the SQLite fallback's demo login, `DEMO_ADMIN_USER` and
 `DEMO_ADMIN_PASSWORD`.
 
 ---
