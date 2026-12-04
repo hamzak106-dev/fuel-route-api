@@ -1,7 +1,9 @@
 # Fuel Route API
 
+[![tests](https://github.com/hamzak106-dev/fuel-route-api/actions/workflows/tests.yml/badge.svg)](https://github.com/hamzak106-dev/fuel-route-api/actions/workflows/tests.yml)
+
 Give it two places in the US and it tells you where to buy fuel on the way,
-how much to buy at each stop, and what the whole trip costs.
+how much to buy at each stop, and what the trip costs.
 
 The vehicle has a 500 mile range and does 10 miles per gallon. Prices come
 from the OPIS truck stop sheet in `data/`. Routing comes from
@@ -9,9 +11,17 @@ from the OPIS truck stop sheet in `data/`. Routing comes from
 makes three external calls at most. A repeat of a trip already planned makes
 none.
 
-```
-POST /api/v1/trips/plan/
-{"start": "New York, NY", "finish": "Los Angeles, CA"}
+**Live demo:** <https://fuel-route-api-bice.vercel.app>
+&nbsp;·&nbsp; [Swagger](https://fuel-route-api-bice.vercel.app/api/docs/)
+&nbsp;·&nbsp; [ReDoc](https://fuel-route-api-bice.vercel.app/api/redoc/)
+&nbsp;·&nbsp; [Admin](https://fuel-route-api-bice.vercel.app/admin/) (`demo` / `fuelroute-demo`, read-only)
+
+![New York to Los Angeles on the map page](docs/map.png)
+
+```bash
+curl -X POST https://fuel-route-api-bice.vercel.app/api/v1/trips/plan/ \
+  -H 'Content-Type: application/json' \
+  -d '{"start": "New York, NY", "finish": "Los Angeles, CA"}'
 ```
 
 Built with Django 6.1, Django REST Framework, PostgreSQL and Redis.
@@ -63,10 +73,11 @@ real one.
 pytest
 ```
 
-222 tests. Most of them are a property check that runs the fuel planner
-against an exhaustive dynamic-programming solver on 200 random routes and
-expects the same cost every time. The API tests use a fake routing client,
-so no key or network is needed.
+There are 527 tests, and CI runs them against Postgres on every push. 500 of
+them are property checks on random routes: the planner's result is compared
+with an exhaustive search and has to match it exactly (200 routes without a
+per-stop cost, 100 routes at each of three stop costs). The API tests use a fake routing client, so no key
+or network is needed.
 
 ---
 
@@ -80,49 +91,55 @@ so no key or network is needed.
 | `finish`           | string  | Same format as `start`.                                                  |
 | `include_geometry` | boolean | Defaults to `true`. Set it to `false` to drop the polyline from the response. |
 
-The shape of the response, trimmed. The values are illustrative:
+A real response for Chicago to Houston, with the polyline trimmed:
 
 ```json
 {
-  "start":  {"query": "New York, NY", "label": "New York, NY, USA", "lat": 40.71, "lon": -74.0},
-  "finish": {"query": "Los Angeles, CA", "label": "Los Angeles, CA, USA", "lat": 34.05, "lon": -118.24},
+  "start":  {"query": "Chicago, IL", "label": "Chicago, IL, USA", "lat": 41.87897, "lon": -87.66063},
+  "finish": {"query": "Houston, TX", "label": "Houston, TX, USA", "lat": 29.784753, "lon": -95.361416},
   "route": {
-    "distance_miles": 2789.6,
-    "duration_hours": 41.3,
-    "geometry": {"type": "LineString", "coordinates": [[-74.0, 40.71], "..."]}
+    "distance_miles": 1081.6,
+    "duration_hours": 17.7,
+    "geometry": {"type": "LineString", "coordinates": [[-87.66063, 41.87899], [-87.66674, 41.87614], "..."]}
   },
   "fuel_stops": [
     {
-      "sequence": 1,
-      "mile": 412.7,
-      "name": "PILOT TRAVEL CENTER #1234",
-      "city": "Somewhere", "state": "PA",
-      "price_per_gallon": 3.159,
-      "gallons": 41.3,
-      "cost": 130.42,
-      "fuel_on_arrival_miles": 87.3,
-      "off_route_miles": 2.1
+      "sequence": 1, "mile": 319.2, "opis_id": 69861,
+      "name": "HUCKS FOOD & FUEL #379", "address": "I-57, EXIT 53", "city": "Marion", "state": "IL",
+      "lat": 37.73061, "lon": -88.93313,
+      "price_per_gallon": 2.929, "gallons": 29.6, "cost": 86.7,
+      "fuel_on_arrival_miles": 181.0, "off_route_miles": 1.5
+    },
+    {
+      "sequence": 2, "mile": 796.0, "opis_id": 72594,
+      "name": "Quiktrip #7900", "address": "I-30 & FM-989", "city": "Texarkana", "state": "TX",
+      "lat": 33.42513, "lon": -94.04769,
+      "price_per_gallon": 2.857, "gallons": 28.6, "cost": 81.71,
+      "fuel_on_arrival_miles": 0.0, "off_route_miles": 2.8
     }
   ],
   "summary": {
-    "total_fuel_cost": 712.85,
-    "gallons_purchased": 228.96,
-    "fuel_used_gallons": 278.96,
-    "stop_count": 6,
+    "total_fuel_cost": 168.41,
+    "gallons_purchased": 58.2,
+    "fuel_used_gallons": 108.16,
+    "stop_count": 2,
     "range_miles": 500.0,
     "mpg": 10.0,
+    "stop_cost_usd": 15.0,
     "assumptions": "Vehicle starts with a full tank (500 mi). ..."
   },
   "meta": {
     "external_api_calls": 3,
-    "stations_considered": 412,
-    "map_url": "http://localhost:8000/map/?start=New+York%2C+NY&finish=Los+Angeles%2C+CA"
+    "stations_considered": 187,
+    "map_url": "https://fuel-route-api-bice.vercel.app/map/?start=Chicago%2C+IL&finish=Houston%2C+TX"
   }
 }
 ```
 
-`meta.map_url` opens the same trip on a Leaflet map. `meta.external_api_calls`
-shows how many calls the request made to ORS.
+`total_fuel_cost` is what you pay at the pumps. The car starts with a full
+tank, so the first 500 miles are already paid for: `fuel_used_gallons` is
+the whole trip and `gallons_purchased` is what you buy on the way.
+`meta.map_url` opens the same trip on a map.
 
 Errors always come back in one shape:
 
@@ -144,7 +161,8 @@ Errors always come back in one shape:
 A paginated list of stations, cheapest first. It's mostly there for poking at
 the data.
 
-A Postman collection with all of these is in `postman/`.
+A Postman collection with all of these is in `postman/`. Point its `baseUrl`
+variable at the live demo to try it without running anything.
 
 ---
 
@@ -161,7 +179,7 @@ flowchart LR
     dir <-.-> redis
     dir --> corridor[Corridor search<br/>stations within 10 mi of route]
     pg[(PostgreSQL<br/>6.7k stations)] -->|loaded once per process| corridor
-    corridor --> planner[Greedy fuel planner]
+    corridor --> planner[Fuel planner]
     planner --> view
     view -->|JSON + map_url| client
 ```
@@ -171,35 +189,40 @@ an exit description and a town. Geocoding 6.7k highway exits at request time
 would be slow and would burn the ORS quota. So `scripts/build_city_coords.py`
 matched every town against the [GeoNames](https://www.geonames.org/) gazetteer
 once, offline, and the result lives in `data/city_coords.csv`. 3,887 of 3,898
-towns resolved. The loader merges the 1,400 duplicate rows in the sheet
-(same OPIS ID listed twice), keeps the lower price, and upserts. The cost of
-this approach is that a station sits at its town's centre, not at its exit.
-The corridor tolerance absorbs that.
+towns resolved. The loader merges the 1,413 duplicate rows in the sheet
+(same OPIS ID listed more than once), keeps the lowest price, and upserts.
 
 **2. At most three external calls.** One geocode for each free-text place and
 one directions call. Coordinates skip geocoding. Both kinds of response are
-cached in Redis, for 30 days and 7 days, so a repeat trip makes no external
-calls at all.
+cached, for 30 days and 7 days, so a repeat trip makes no external calls at
+all. In the demo, a repeated New York to Los Angeles request comes back in
+about 60 ms.
 
 **3. Finding stations along the route.** Each worker keeps every station in
-numpy arrays. For a route, a bounding-box mask cuts the candidates down, then a
-KD-tree over the route's vertices, built in 3D unit-sphere coordinates so
-distances are true great-circle distances, gives each candidate's distance from
-the road and its mile marker. A coast-to-coast route takes a few milliseconds.
-PostGIS would also work, but it's a heavy dependency for 6.7k points.
+numpy arrays. For a route, a bounding-box mask cuts the candidates down. The
+route is resampled to about one point per mile, and a single matrix product
+of unit vectors on the sphere gives each candidate its nearest route point.
+That yields its distance from the road and its mile marker. For a
+coast-to-coast trip this takes a few milliseconds.
 
-**4. Picking stops.** This is the textbook "gas station problem" on a fixed
-path, and a greedy pass solves it exactly:
+**4. Picking stops.** With price as the only goal, this is the textbook "gas
+station problem" on a fixed path, and a greedy pass solves it exactly:
 
 - From where you are, look one tank ahead.
 - If a cheaper station is in reach, buy just enough to get to the first one
   and go there.
 - If not, fill up here and go to the cheapest station in reach.
 
-The car starts full, and the destination counts as a station where fuel is
-free, so it never buys fuel it won't use. This runs in O(n·k), where k is the
-number of stations in one tank's reach. The random-instance test checks it
-against a brute-force solver.
+On real data that answer is right but impractical. Prices drift by fractions
+of a cent, so New York to Los Angeles came out as 16 stops, some of them for
+a single gallon. Each stop therefore carries a cost for driver time ($15 by
+default). A dynamic program over (station, miles of fuel in the tank) then
+minimises fuel cost plus stops. The cheapest way to buy up to each fuel level
+is a running minimum, so each station costs O(500) operations. The same trip
+becomes 6 stops for $700.38 instead of $693.22. Set `FUEL_STOP_COST_USD=0`
+to get the strictly cheapest plan.
+
+Both versions are checked against an exhaustive search in the tests.
 
 ---
 
@@ -216,26 +239,44 @@ I picked it over the alternatives for an assessment like this:
   meant for real traffic.
 - **Mapbox:** generous, but also asks for a card and has stricter caching terms.
 
-Swapping providers means replacing `trips/services/ors.py`. Nothing else
-talks to it.
+ORS moved from `api.openrouteservice.org` to `api.heigit.org` in November
+2026. The client uses the new host, which `ORS_BASE_URL` overrides. Swapping
+providers means replacing `trips/services/ors.py`. Nothing else talks to it.
+
+---
+
+## Deployment
+
+The demo runs on Vercel and redeploys on every push to `main`. A serverless
+function has no long-lived database, and the station data never changes at
+runtime. So each instance builds a SQLite copy in `/tmp` on cold start: it
+runs migrations, loads the sheet (under a second) and creates the read-only
+`demo` admin user (`config/serverless.py`). Set `DATABASE_URL`, for example
+by attaching Neon Postgres, and it uses that instead. Docker Compose is the
+setup with Postgres and Redis.
+
+Vercel environment variables: `ORS_API_KEY`, `DJANGO_SECRET_KEY`,
+`DJANGO_DEBUG=false` and, optionally, `DEMO_ADMIN_USER` and
+`DEMO_ADMIN_PASSWORD`.
 
 ---
 
 ## Project layout
 
 ```
-config/                 settings, urls
+config/                 settings, urls, wsgi, serverless cold start
 stations/               FuelStation model, Unfold admin, load_stations command
 trips/
   services/
     ors.py              ORS client + caching
     station_index.py    in-memory station arrays, corridor search
-    fuel_planner.py     the greedy planner, no Django imports
-    geo.py              haversine, unit vectors, polyline thinning
+    fuel_planner.py     greedy + stop-cost planners, no Django imports
+    geo.py              haversine, unit vectors, polyline resampling
     trip.py             wires the pieces together
   serializers.py        request/response shapes (drive the OpenAPI schema too)
   views.py              API views + map page
   templates/trips/map.html
+api/index.py            Vercel entry point
 data/                   price sheet + resolved town coordinates
 scripts/                one-off GeoNames matcher
 tests/
@@ -244,16 +285,18 @@ postman/
 
 ## Configuration
 
-| Variable                 | Default        |                                               |
-|--------------------------|----------------|-----------------------------------------------|
-| `ORS_API_KEY`            | (none)         | Required for planning                         |
-| `ORS_PROFILE`            | `driving-car`  | `driving-hgv` for truck routing               |
-| `VEHICLE_RANGE_MILES`    | `500`          |                                               |
-| `VEHICLE_MPG`            | `10`           |                                               |
-| `STATION_CORRIDOR_MILES` | `10`           | How far from the road a station's town can be |
-| `API_RATE_LIMIT`         | `60/minute`    | Anonymous throttle, protects the ORS quota    |
-| `DATABASE_URL`           | SQLite         |                                               |
-| `REDIS_URL`              | in-process     |                                               |
+| Variable                 | Default                  |                                               |
+|--------------------------|--------------------------|-----------------------------------------------|
+| `ORS_API_KEY`            | (none)                   | Required for planning                         |
+| `ORS_BASE_URL`           | `https://api.heigit.org` |                                               |
+| `ORS_PROFILE`            | `driving-car`            | `driving-hgv` for truck routing               |
+| `VEHICLE_RANGE_MILES`    | `500`                    |                                               |
+| `VEHICLE_MPG`            | `10`                     |                                               |
+| `FUEL_STOP_COST_USD`     | `15`                     | Driver time per stop; `0` for the strictly cheapest plan |
+| `STATION_CORRIDOR_MILES` | `10`                     | How far from the road a station's town can be |
+| `API_RATE_LIMIT`         | `60/minute`              | Anonymous throttle, protects the ORS quota    |
+| `DATABASE_URL`           | SQLite                   |                                               |
+| `REDIS_URL`              | in-process               |                                               |
 
 ## Known limits
 
@@ -261,5 +304,7 @@ postman/
   the short detour to reach a station isn't added to the fuel used.
 - 13 stations in 11 small towns didn't match GeoNames and are skipped. The
   loader lists them.
+- Plans run the tank down to empty when that's cheapest. A real driver would
+  keep a reserve; adding one is a matter of shrinking the usable range.
 - ORS caps one route at 6,000 km, which covers any trip within the
   contiguous US.
