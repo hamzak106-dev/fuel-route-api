@@ -80,7 +80,7 @@ so no key or network is needed.
 | `finish`           | string  | Same format as `start`.                                                  |
 | `include_geometry` | boolean | Defaults to `true`. Set it to `false` to drop the polyline from the response. |
 
-The response, trimmed:
+The shape of the response, trimmed. The values are illustrative:
 
 ```json
 {
